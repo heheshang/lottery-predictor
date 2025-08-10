@@ -1,89 +1,84 @@
-mod models;
+mod daletou_api;
+mod daletou_config;
 mod lottery_api;
-mod prediction;
+mod models;
+mod predictor;
+mod shuangseqiu_config;
+
 #[cfg(test)]
 mod tests;
 
-use models::{PredictionResult, AnalysisResult, LotteryData};
-use lottery_api::LotteryAPI;
-use prediction::LotteryPredictor;
+use daletou_api::DaletouAPI;
+use daletou_config::DaletouConfig;
+use lottery_api::ShuangseqiuAPI;
+use models::{AnalysisResult, LotteryData, LotteryDraw, LotteryType, PredictionResult};
+use predictor::LotteryPredictor;
+use shuangseqiu_config::ShuangseqiuConfig;
+
+type ShuangseqiuPredictor = LotteryPredictor<ShuangseqiuConfig>;
+type DaletouPredictor = LotteryPredictor<DaletouConfig>;
+
 
 #[tauri::command]
-async fn fetch_latest_lottery_data() -> Result<LotteryData, String> {
-    match LotteryAPI::fetch_latest_data().await {
-        Ok(draws) => Ok(LotteryData { draws }),
+async fn fetch_latest_lottery_data(lottery_type: LotteryType) -> Result<LotteryData, String> {
+    let draws = match lottery_type {
+        LotteryType::Shuangseqiu => ShuangseqiuAPI::fetch_latest_data().await,
+        LotteryType::Daletou => DaletouAPI::fetch_latest_data().await,
+    };
+
+    match draws {
+        Ok(draws) => Ok(LotteryData { draws, lottery_type }),
         Err(e) => {
             eprintln!("Error fetching data: {}", e);
             // 返回模拟数据作为后备
-            Ok(LotteryData {
-                draws: vec![
-                    crate::models::LotteryDraw {
-                        date: "2024-01-01".to_string(),
-                        red_balls: vec![1, 8, 12, 19, 25, 33],
-                        blue_ball: 16,
-                        issue: "2024001".to_string(),
-                    },
-                    crate::models::LotteryDraw {
-                        date: "2024-01-03".to_string(),
-                        red_balls: vec![3, 9, 15, 21, 27, 30],
-                        blue_ball: 8,
-                        issue: "2024002".to_string(),
-                    },
-                    crate::models::LotteryDraw {
-                        date: "2024-01-05".to_string(),
-                        red_balls: vec![5, 11, 14, 20, 26, 32],
-                        blue_ball: 12,
-                        issue: "2024003".to_string(),
-                    },
-                ],
-            })
+            let demo_draws = if lottery_type == LotteryType::Shuangseqiu {
+                ShuangseqiuAPI::get_demo_data()
+            } else {
+                DaletouAPI::get_demo_data()
+            };
+            Ok(LotteryData { draws: demo_draws, lottery_type })
         }
     }
 }
 
 #[tauri::command]
-async fn fetch_historical_lottery_data(count: usize) -> Result<LotteryData, String> {
-    match LotteryAPI::fetch_historical_data(count).await {
-        Ok(draws) => Ok(LotteryData { draws }),
+async fn fetch_historical_lottery_data(lottery_type: LotteryType, count: usize) -> Result<LotteryData, String> {
+    let draws = match lottery_type {
+        LotteryType::Shuangseqiu => ShuangseqiuAPI::fetch_historical_data(count).await,
+        LotteryType::Daletou => DaletouAPI::fetch_historical_data(count).await,
+    };
+
+    match draws {
+        Ok(draws) => Ok(LotteryData { draws, lottery_type }),
         Err(e) => {
             eprintln!("Error fetching historical data: {}", e);
             // 返回模拟数据
-            let demo_data = vec![
-                crate::models::LotteryDraw {
-                    date: "2024-01-01".to_string(),
-                    red_balls: vec![1, 8, 12, 19, 25, 33],
-                    blue_ball: 16,
-                    issue: "2024001".to_string(),
-                },
-                crate::models::LotteryDraw {
-                    date: "2024-01-03".to_string(),
-                    red_balls: vec![3, 9, 15, 21, 27, 30],
-                    blue_ball: 8,
-                    issue: "2024002".to_string(),
-                },
-                crate::models::LotteryDraw {
-                    date: "2024-01-05".to_string(),
-                    red_balls: vec![5, 11, 14, 20, 26, 32],
-                    blue_ball: 12,
-                    issue: "2024003".to_string(),
-                },
-            ];
-            let truncated = demo_data.into_iter().take(count).collect();
-            Ok(LotteryData { draws: truncated })
+            let demo_draws = if lottery_type == LotteryType::Shuangseqiu {
+                ShuangseqiuAPI::get_demo_data()
+            } else {
+                DaletouAPI::get_demo_data()
+            };
+            let truncated = demo_draws.into_iter().take(count).collect();
+            Ok(LotteryData { draws: truncated, lottery_type })
         }
     }
 }
 
 #[tauri::command]
 async fn predict_lottery(data: LotteryData, algorithm: String) -> Result<PredictionResult, String> {
-    let prediction = LotteryPredictor::predict_next_draw(&data.draws,&algorithm
-    );
+    let prediction = match data.lottery_type {
+        LotteryType::Shuangseqiu => ShuangseqiuPredictor::new().predict_next_draw(&data.draws, &algorithm),
+        LotteryType::Daletou => DaletouPredictor::new().predict_next_draw(&data.draws, &algorithm),
+    };
     Ok(prediction)
 }
 
 #[tauri::command]
 async fn analyze_lottery_data(data: LotteryData) -> Result<AnalysisResult, String> {
-    let analysis = LotteryPredictor::analyze_data(&data.draws);
+    let analysis = match data.lottery_type {
+        LotteryType::Shuangseqiu => ShuangseqiuPredictor::new().analyze_data(&data.draws),
+        LotteryType::Daletou => DaletouPredictor::new().analyze_data(&data.draws),
+    };
     Ok(analysis)
 }
 

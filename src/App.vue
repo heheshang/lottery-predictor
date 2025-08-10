@@ -11,6 +11,11 @@ const loading = ref(false);
 const selectedAlgorithm = ref('frequency');
 const algorithms = ref([]);
 const historyCount = ref(20);
+const selectedLotteryType = ref('shuangseqiu');
+const lotteryTypes = ref([
+  { value: 'shuangseqiu', label: '双色球' },
+  { value: 'daletou', label: '大乐透' }
+]);
 
 onMounted(async () => {
   await loadAlgorithms();
@@ -28,7 +33,10 @@ async function loadAlgorithms() {
 async function loadLotteryData() {
   loading.value = true;
   try {
-    const data = await invoke('fetch_historical_lottery_data', { count: historyCount.value });
+    const data = await invoke('fetch_historical_lottery_data', { 
+      count: historyCount.value,
+      lottery_type: selectedLotteryType.value 
+    });
     lotteryData.value = data.draws;
     await analyzeData();
   } catch (error) {
@@ -47,7 +55,10 @@ async function predictNextDraw() {
 
   loading.value = true;
   try {
-    const data = { draws: lotteryData.value };
+    const data = { 
+      draws: lotteryData.value,
+      lottery_type: selectedLotteryType.value 
+    };
     prediction.value = await invoke('predict_lottery', { 
       data, 
       algorithm: selectedAlgorithm.value 
@@ -65,7 +76,10 @@ async function analyzeData() {
   if (lotteryData.value.length === 0) return;
   
   try {
-    const data = { draws: lotteryData.value };
+    const data = { 
+      draws: lotteryData.value,
+      lottery_type: selectedLotteryType.value 
+    };
     analysis.value = await invoke('analyze_lottery_data', { data });
   } catch (error) {
     ElMessage.error('Failed to analyze data');
@@ -87,12 +101,20 @@ function getAlgorithmLabel(algo) {
   return labels[algo] || algo;
 }
 
+function getLotteryTypeLabel(type) {
+  const labels = {
+    'shuangseqiu': '双色球',
+    'daletou': '大乐透'
+  };
+  return labels[type] || type;
+}
+
 function getHotNumbers() {
-  return analysis.value ? analysis.value.hot_numbers.slice(0, 10) : [];
+  return analysis.value ? analysis.value.hot_red_numbers.slice(0, 10) : [];
 }
 
 function getColdNumbers() {
-  return analysis.value ? analysis.value.cold_numbers.slice(0, 10) : [];
+  return analysis.value ? analysis.value.cold_red_numbers.slice(0, 10) : [];
 }
 </script>
 
@@ -122,7 +144,19 @@ function getColdNumbers() {
               </template>
 
               <el-row :gutter="12" class="prediction-controls">
-                <el-col :span="12">
+                <el-col :span="8">
+                  <el-form-item label="彩票类型">
+                    <el-select v-model="selectedLotteryType" placeholder="选择彩票类型" @change="loadLotteryData">
+                      <el-option
+                        v-for="type in lotteryTypes"
+                        :key="type.value"
+                        :label="type.label"
+                        :value="type.value"
+                      />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
                   <el-form-item label="算法选择">
                     <el-select v-model="selectedAlgorithm" placeholder="选择预测算法">
                       <el-option
@@ -134,7 +168,7 @@ function getColdNumbers() {
                     </el-select>
                   </el-form-item>
                 </el-col>
-                <el-col :span="12">
+                <el-col :span="8">
                   <el-form-item label="历史数据条数">
                     <el-input-number 
                       v-model="historyCount" 
@@ -156,9 +190,11 @@ function getColdNumbers() {
                       {{ ball.toString().padStart(2, '0') }}
                     </span>
                   </div>
-                  <div class="blue-ball">
-                    <span class="ball blue-ball">
-                      {{ prediction.predicted_blue_ball.toString().padStart(2, '0') }}
+                  <div class="blue-balls">
+                    <span class="ball blue-ball"
+                          v-for="ball in prediction.predicted_blue_balls"
+                          :key="ball">
+                      {{ ball.toString().padStart(2, '0') }}
                     </span>
                   </div>
                 </div>
@@ -166,6 +202,8 @@ function getColdNumbers() {
                   置信度: {{ (prediction.confidence * 100).toFixed(1) }}%
                   <br>
                   算法: {{ getAlgorithmLabel(prediction.algorithm_used) }}
+                  <br>
+                  彩票类型: {{ getLotteryTypeLabel(selectedLotteryType) }}
                 </div>
               </div>
             </el-card>
@@ -189,10 +227,13 @@ function getColdNumbers() {
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="蓝球" width="60">
+                <el-table-column label="蓝球" width="120">
                   <template #default="{ row }">
-                    <span class="mini-ball blue-mini">
-                      {{ row.blue_ball.toString().padStart(2, '0') }}
+                    <span class="mini-ball blue-mini"
+                          v-for="ball in row.blue_balls"
+                          :key="ball"
+                    >
+                      {{ ball.toString().padStart(2, '0') }}
                     </span>
                   </template>
                 </el-table-column>
@@ -207,24 +248,46 @@ function getColdNumbers() {
               </template>
 
               <div v-if="analysis">
-                <h4>🔥 热号排行</h4>
+                <h4>🔥 红球热号排行</h4>
                 <div class="number-list">
                   <div v-for="(item, index) in getHotNumbers()" 
                        :key="item[0]" 
                        class="number-item">
                     <span class="rank">{{ index + 1 }}</span>
-                    <span class="number">{{ item[0] }}</span>
+                    <span class="number red-number">{{ item[0] }}</span>
                     <span class="frequency">{{ (item[1] * 100).toFixed(1) }}%</span>
                   </div>
                 </div>
 
-                <h4>❄️ 冷号排行</h4>
+                <h4>❄️ 红球冷号排行</h4>
                 <div class="number-list">
                   <div v-for="(item, index) in getColdNumbers()" 
                        :key="item[0]" 
                        class="number-item">
                     <span class="rank">{{ index + 1 }}</span>
-                    <span class="number">{{ item[0] }}</span>
+                    <span class="number red-number">{{ item[0] }}</span>
+                    <span class="frequency">{{ (item[1] * 100).toFixed(1) }}%</span>
+                  </div>
+                </div>
+
+                <h4>🔵 蓝球热号排行</h4>
+                <div class="number-list">
+                  <div v-for="(item, index) in analysis.hot_blue_numbers.slice(0, 10)" 
+                       :key="item[0]" 
+                       class="number-item">
+                    <span class="rank">{{ index + 1 }}</span>
+                    <span class="number blue-number">{{ item[0] }}</span>
+                    <span class="frequency">{{ (item[1] * 100).toFixed(1) }}%</span>
+                  </div>
+                </div>
+
+                <h4>🔷 蓝球冷号排行</h4>
+                <div class="number-list">
+                  <div v-for="(item, index) in analysis.cold_blue_numbers.slice(0, 10)" 
+                       :key="item[0]" 
+                       class="number-item">
+                    <span class="rank">{{ index + 1 }}</span>
+                    <span class="number blue-number">{{ item[0] }}</span>
                     <span class="frequency">{{ (item[1] * 100).toFixed(1) }}%</span>
                   </div>
                 </div>
@@ -395,6 +458,16 @@ function getColdNumbers() {
 .frequency {
   color: #666;
   font-size: 0.9em;
+}
+
+.red-number {
+  color: #ff4757;
+  font-weight: bold;
+}
+
+.blue-number {
+  color: #3742fa;
+  font-weight: bold;
 }
 
 h3, h4 {
