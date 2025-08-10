@@ -1,0 +1,12 @@
+.vscode/
+node_modules/
+dist/
+public/
+trae/
+trae.config.js
+trae.config.json
+
+
+
+
+
